@@ -1,0 +1,30 @@
+# Dependencias de Node
+node_modules/
+
+# Variables de entorno (NUNCA subir a Git)
+.env
+.env.local
+.env.*.local
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Sistema operativo
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Archivos temporales
+tmp/
+temp/
+
+# Build
+dist/
+build/

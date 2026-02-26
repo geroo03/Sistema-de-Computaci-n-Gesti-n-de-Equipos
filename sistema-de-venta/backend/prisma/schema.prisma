@@ -1,0 +1,223 @@
+// ============================================
+// VENTAFÁCIL - PRISMA SCHEMA
+// ============================================
+// Este archivo define la estructura de la base de datos
+// Prisma generará automáticamente las migraciones SQL
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// ENUMS (Tipos enumerados)
+// ============================================
+
+// Roles de usuario del sistema
+enum UserRole {
+  ADMIN      // Dueño del negocio - Control total
+  EMPLOYEE   // Empleado - Puede registrar ventas
+  ACCOUNTANT // Contador - Solo lectura + reportes
+}
+
+// Métodos de pago aceptados
+enum PaymentMethod {
+  CASH            // Efectivo
+  DEBIT_CARD      // Tarjeta de débito
+  CREDIT_CARD     // Tarjeta de crédito
+  BANK_TRANSFER   // Transferencia bancaria
+}
+
+// Tipo de período para notas contables
+enum PeriodType {
+  DAY    // Por día
+  MONTH  // Por mes
+  RANGE  // Rango personalizado
+}
+
+// ============================================
+// MODELOS (Tablas de la base de datos)
+// ============================================
+
+// BUSINESS - Negocio/Comercio
+// Representa un negocio que usa el sistema.
+// Un negocio puede tener múltiples usuarios, productos y ventas.
+model Business {
+  id        String   @id @default(uuid())
+  name      String
+  phone     String?
+  address   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relaciones
+  users           User[]
+  products        Product[]
+  sales           Sale[]
+  accountingNotes AccountingNote[]
+
+  @@map("businesses")
+}
+
+// USER - Usuario del sistema
+// Representa a una persona que usa el sistema.
+// Puede ser admin, empleado o contador.
+// Pertenece a un negocio específico.
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  name         String
+  role         UserRole @default(EMPLOYEE)
+  businessId   String   @map("business_id")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relaciones
+  business        Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  sales           Sale[]
+  accountingNotes AccountingNote[]
+
+  @@index([businessId])
+  @@index([email])
+  @@map("users")
+}
+
+// PRODUCT - Producto del inventario
+// Representa un producto que el negocio vende.
+// Tiene stock y precio.
+model Product {
+  id          String   @id @default(uuid())
+  businessId  String   @map("business_id")
+  name        String
+  description String?
+  price       Decimal  @db.Decimal(10, 2)
+  stock       Int      @default(0)
+  category    String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relaciones
+  business  Business   @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  saleItems SaleItem[]
+
+  @@index([businessId])
+  @@index([name])
+  @@map("products")
+}
+
+// SALE - Venta realizada
+// Representa una transacción de venta.
+// Contiene el total y el método de pago.
+// Se relaciona con múltiples items (productos vendidos).
+model Sale {
+  id            String        @id @default(uuid())
+  saleCode      String        @unique @map("sale_code")
+  businessId    String        @map("business_id")
+  userId        String        @map("user_id")
+  customerName  String?       @map("customer_name")
+  total         Decimal       @db.Decimal(10, 2)
+  paymentMethod PaymentMethod @map("payment_method")
+  notes         String?
+  createdAt     DateTime      @default(now())
+
+  // Relaciones
+  business Business   @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user     User       @relation(fields: [userId], references: [id])
+  items    SaleItem[]
+  refunds  Refund[]
+
+  @@index([businessId])
+  @@index([userId])
+  @@index([createdAt])
+  @@index([paymentMethod])
+  @@index([saleCode])
+  @@index([customerName])
+  @@map("sales")
+}
+
+// SALE_ITEM - Detalle de venta (productos en la venta)
+// Representa cada producto individual dentro de una venta.
+// Almacena cantidad, precio unitario y subtotal.
+// Guardamos el precio porque puede cambiar con el tiempo,
+// pero el precio de la venta debe mantenerse histórico.
+model SaleItem {
+  id        String  @id @default(uuid())
+  saleId    String  @map("sale_id")
+  productId String  @map("product_id")
+  quantity  Int
+  unitPrice Decimal @map("unit_price") @db.Decimal(10, 2)
+  subtotal  Decimal @db.Decimal(10, 2)
+
+  // Relaciones
+  sale    Sale    @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+
+  @@index([saleId])
+  @@index([productId])
+  @@map("sale_items")
+}
+
+// ACCOUNTING_NOTE - Notas contables por período
+// Permite al contador agregar observaciones para períodos específicos.
+// Ejemplo: "Promoción del 20% aplicada este mes"
+model AccountingNote {
+  id          String     @id @default(uuid())
+  businessId  String     @map("business_id")
+  userId      String     @map("user_id")
+  periodType  PeriodType @map("period_type")
+  periodValue String     @map("period_value")
+  notes       String     @db.Text
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  // Relaciones
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id])
+
+  @@index([businessId])
+  @@index([periodType, periodValue])
+  @@map("accounting_notes")
+}
+
+// REFUND - Devolución de venta
+// Representa una devolución total o parcial de una venta.
+// Registra el motivo y los items devueltos.
+model Refund {
+  id          String   @id @default(uuid())
+  refundCode  String   @unique @map("refund_code")
+  saleId      String   @map("sale_id")
+  userId      String   @map("user_id")
+  totalAmount Decimal  @map("total_amount") @db.Decimal(10, 2)
+  reason      String
+  createdAt   DateTime @default(now())
+
+  // Relaciones
+  sale  Sale         @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  items RefundItem[]
+
+  @@index([saleId])
+  @@index([refundCode])
+  @@map("refunds")
+}
+
+// REFUND_ITEM - Detalle de devolución
+// Representa cada producto devuelto en una devolución.
+model RefundItem {
+  id        String  @id @default(uuid())
+  refundId  String  @map("refund_id")
+  productId String  @map("product_id")
+  quantity  Int
+  unitPrice Decimal @map("unit_price") @db.Decimal(10, 2)
+  subtotal  Decimal @db.Decimal(10, 2)
+
+  // Relaciones
+  refund Refund @relation(fields: [refundId], references: [id], onDelete: Cascade)
+
+  @@index([refundId])
+  @@map("refund_items")
+}
